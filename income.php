@@ -41,17 +41,38 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_income'])) {
             $message = "Please enter valid income details. Amount must be greater than zero.";
             $messageType = "error";
         } else {
-            // Verify income source exists
+            // Verify income source. IMPORTANT: fully consume and close each
+            // result before preparing the next statement - with unbuffered
+            // mysqli results, leaving one open makes prepare() return false
+            // ("Commands out of sync") and causes a fatal bind_param() error.
+            $verifyError = false;
+            $sourceRows = 0;
+            $accountRows = 0;
+
             $checkSource = $conn->prepare("SELECT id FROM income_sources WHERE id = ?");
-            $checkSource->bind_param("i", $source_id);
-            $checkSource->execute();
+            if (!$checkSource) {
+                $verifyError = true;
+            } else {
+                $checkSource->bind_param("i", $source_id);
+                $checkSource->execute();
+                $sourceRows = $checkSource->get_result()->num_rows;
+                $checkSource->close();
+            }
 
-            // Verify financial account exists
             $checkAccount = $conn->prepare("SELECT id FROM financial_accounts WHERE id = ?");
-            $checkAccount->bind_param("i", $account_id);
-            $checkAccount->execute();
+            if (!$checkAccount) {
+                $verifyError = true;
+            } else {
+                $checkAccount->bind_param("i", $account_id);
+                $checkAccount->execute();
+                $accountRows = $checkAccount->get_result()->num_rows;
+                $checkAccount->close();
+            }
 
-            if ($checkSource->get_result()->num_rows === 0 || $checkAccount->get_result()->num_rows === 0) {
+            if ($verifyError) {
+                $message = "Unable to verify the selected source or account. Please try again.";
+                $messageType = "error";
+            } elseif ($sourceRows === 0 || $accountRows === 0) {
                 $message = "Invalid income source or financial account selected.";
                 $messageType = "error";
             } else {
@@ -63,22 +84,23 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_income'])) {
                     (source_id, transaction_type, amount, description, transaction_date, account_id, member_id, created_by)
                     VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                 ");
-                $stmt->bind_param("isdssiii", $source_id, $type, $amount, $description, $transaction_date, $account_id, $member_id, $createdBy);
-
-                if ($stmt->execute()) {
-                    $newId = $stmt->insert_id;
-                    $stmt->close();
-                    log_activity($conn, 'CREATE', 'transaction', $newId, "Recorded income: {$amount} RWF");
-                    header("Location: income.php?saved=1");
-                    exit;
+                if (!$stmt) {
+                    $message = "Unable to save income record. Please try again.";
+                    $messageType = "error";
                 } else {
+                    $stmt->bind_param("isdssiii", $source_id, $type, $amount, $description, $transaction_date, $account_id, $member_id, $createdBy);
+                    if ($stmt->execute()) {
+                        $newId = $stmt->insert_id;
+                        $stmt->close();
+                        log_activity($conn, 'CREATE', 'transaction', $newId, "Recorded income: {$amount} RWF");
+                        header("Location: income.php?saved=1");
+                        exit;
+                    }
                     $message = "Unable to save income record.";
                     $messageType = "error";
                     $stmt->close();
                 }
             }
-            $checkSource->close();
-            $checkAccount->close();
         }
     }
 }

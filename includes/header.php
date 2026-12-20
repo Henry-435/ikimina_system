@@ -60,8 +60,8 @@ $activePage = $activePage ?? 'dashboard';
             <a href="transfers.php" class="nav-link <?= $activePage === 'transfers' ? 'active' : '' ?>">
                 <span>↔️</span> Transfers
             </a>
-            <a href="#" class="nav-link <?= $activePage === 'reports' ? 'active' : '' ?>" title="Reports feature coming in Phase 3">
-                <span>📈</span> Reports <span class="badge-coming">Soon</span>
+            <a href="reports.php" class="nav-link <?= $activePage === 'reports' ? 'active' : '' ?>">
+                <span>📈</span> Reports
             </a>
             <?php if (is_admin()): ?>
             <a href="users.php" class="nav-link <?= $activePage === 'users' ? 'active' : '' ?>">

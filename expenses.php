@@ -38,19 +38,39 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_expense'])) {
             $message = "Please provide valid expense information. Amount must be greater than zero.";
             $messageType = "error";
         } else {
-            // Verify category
+            // Verify category. Consume and close the result before preparing
+            // the next statement: an open unbuffered result makes prepare()
+            // return false with "Commands out of sync", which then causes a
+            // fatal error on bind_param().
+            $verifyError = false;
+            $categoryRows = 0;
+            $accountData = null;
+
             $checkCategory = $conn->prepare("SELECT id FROM expense_categories WHERE id = ?");
-            $checkCategory->bind_param("i", $category_id);
-            $checkCategory->execute();
+            if (!$checkCategory) {
+                $verifyError = true;
+            } else {
+                $checkCategory->bind_param("i", $category_id);
+                $checkCategory->execute();
+                $categoryRows = $checkCategory->get_result()->num_rows;
+                $checkCategory->close();
+            }
 
-            // Verify account
+            // Verify account and keep its name for the activity log / warning
             $checkAccount = $conn->prepare("SELECT id, account_name FROM financial_accounts WHERE id = ?");
-            $checkAccount->bind_param("i", $account_id);
-            $checkAccount->execute();
-            $accResult = $checkAccount->get_result();
-            $accountData = $accResult->fetch_assoc();
+            if (!$checkAccount) {
+                $verifyError = true;
+            } else {
+                $checkAccount->bind_param("i", $account_id);
+                $checkAccount->execute();
+                $accountData = $checkAccount->get_result()->fetch_assoc();
+                $checkAccount->close();
+            }
 
-            if ($checkCategory->get_result()->num_rows === 0 || !$accountData) {
+            if ($verifyError) {
+                $message = "Unable to verify the selected category or account. Please try again.";
+                $messageType = "error";
+            } elseif ($categoryRows === 0 || !$accountData) {
                 $message = "Invalid expense category or payment account selected.";
                 $messageType = "error";
             } else {
@@ -66,27 +86,28 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_expense'])) {
                     (source_id, transaction_type, amount, description, transaction_date, account_id, expense_category_id, created_by)
                     VALUES (NULL, ?, ?, ?, ?, ?, ?, ?)
                 ");
-                $stmt->bind_param("sdssiii", $type, $amount, $description, $transaction_date, $account_id, $category_id, $createdBy);
-
-                if ($stmt->execute()) {
-                    $newId = $stmt->insert_id;
-                    $stmt->close();
-                    log_activity($conn, 'CREATE', 'transaction', $newId, "Recorded expense: {$amount} RWF ({$accountData['account_name']})");
-
-                    if ($projectedBal < 0) {
-                        header("Location: expenses.php?saved=1&low_bal=1&acc=" . urlencode($accountData['account_name']) . "&bal=" . urlencode((string)$projectedBal));
-                    } else {
-                        header("Location: expenses.php?saved=1");
-                    }
-                    exit;
+                if (!$stmt) {
+                    $message = "Unable to record expense. Please try again.";
+                    $messageType = "error";
                 } else {
+                    $stmt->bind_param("sdssiii", $type, $amount, $description, $transaction_date, $account_id, $category_id, $createdBy);
+                    if ($stmt->execute()) {
+                        $newId = $stmt->insert_id;
+                        $stmt->close();
+                        log_activity($conn, 'CREATE', 'transaction', $newId, "Recorded expense: {$amount} RWF ({$accountData['account_name']})");
+
+                        if ($projectedBal < 0) {
+                            header("Location: expenses.php?saved=1&low_bal=1&acc=" . urlencode($accountData['account_name']) . "&bal=" . urlencode((string)$projectedBal));
+                        } else {
+                            header("Location: expenses.php?saved=1");
+                        }
+                        exit;
+                    }
                     $message = "Unable to record expense.";
                     $messageType = "error";
                     $stmt->close();
                 }
             }
-            $checkCategory->close();
-            $checkAccount->close();
         }
     }
 }

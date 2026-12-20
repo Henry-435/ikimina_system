@@ -942,3 +942,403 @@ textarea:focus {
         display: none;
     }
 }
+
+
+/* ======================================================================
+   Phase 3 - Reports, CSS Bar Charts & Printable Meeting Summary
+   ====================================================================== */
+
+/* Report filters and quick ranges */
+.report-presets {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    align-items: center;
+    margin-top: 12px;
+    font-size: 13px;
+    color: var(--text-muted);
+}
+
+.report-presets a {
+    color: var(--primary);
+    font-weight: 600;
+    text-decoration: none;
+    padding-bottom: 1px;
+    border-bottom: 1px dashed var(--primary-light);
+}
+
+.report-presets a:hover {
+    color: var(--accent-hover);
+}
+
+.report-exports {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    align-items: center;
+    margin-bottom: 14px;
+    font-size: 13px;
+    color: var(--text-muted);
+}
+
+.report-period {
+    margin: 0 0 16px;
+    font-size: 13px;
+    color: var(--text-muted);
+}
+
+.report-card-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+
+/* CSS-only tab navigation */
+.report-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    border-bottom: 2px solid var(--border-color);
+    margin-bottom: 14px;
+}
+
+.report-tab {
+    display: inline-block;
+    padding: 10px 16px;
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--text-muted);
+    text-decoration: none;
+    border-bottom: 3px solid transparent;
+    margin-bottom: -2px;
+}
+
+.report-tab:hover {
+    color: var(--primary);
+    background: var(--bg-subtle);
+}
+
+.report-tab.active {
+    color: var(--primary);
+    border-bottom-color: var(--primary);
+}
+
+.report-panel {
+    display: none;
+}
+
+.report-panel.active {
+    display: block;
+}
+
+/* Native CSS horizontal bar chart */
+.chart-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 18px;
+    align-items: center;
+    margin-bottom: 16px;
+    font-size: 12px;
+    color: var(--text-muted);
+}
+
+.chart-legend span {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.legend-dot {
+    display: inline-block;
+    width: 12px;
+    height: 12px;
+    border-radius: 3px;
+}
+
+.legend-dot.income,
+.chart-fill.income { background: var(--success); }
+
+.legend-dot.expense,
+.chart-fill.expense { background: var(--danger); }
+
+.chart-legend-note {
+    margin-left: auto;
+    font-style: italic;
+}
+
+.bar-chart {
+    display: block;
+}
+
+.chart-row {
+    display: grid;
+    grid-template-columns: 140px 1fr 140px;
+    gap: 14px;
+    align-items: center;
+    padding: 9px 0;
+    border-bottom: 1px solid var(--border-light);
+}
+
+.chart-row:last-child {
+    border-bottom: none;
+}
+
+.chart-label {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text-main);
+}
+
+.chart-tracks {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+}
+
+.chart-track,
+.category-bar-track {
+    height: 14px;
+    background: var(--border-light);
+    border-radius: 4px;
+    overflow: hidden;
+}
+
+.chart-fill,
+.category-bar-fill {
+    height: 100%;
+    border-radius: 4px;
+}
+
+.category-bar-fill {
+    background: var(--primary-light);
+}
+
+.chart-values {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+}
+
+/* Report table enhancements */
+.report-total-row td {
+    background: var(--primary-subtle);
+    font-weight: 700;
+    border-top: 2px solid var(--primary-light);
+}
+
+.report-opening-row td {
+    background: var(--bg-subtle);
+    color: var(--text-muted);
+}
+
+.empty-note {
+    padding: 22px;
+    text-align: center;
+    color: var(--text-muted);
+    font-size: 14px;
+}
+
+/* Printable meeting summary - screen layout */
+.report-actions-bar {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-end;
+    gap: 14px;
+    flex-wrap: wrap;
+    margin-bottom: 20px;
+}
+
+.print-filter {
+    flex: 1;
+    min-width: 320px;
+}
+
+.print-sheet {
+    max-width: 210mm;
+    margin: 0 auto;
+}
+
+.print-sheet-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 20px;
+    flex-wrap: wrap;
+    border-bottom: 2px solid var(--primary-light);
+    padding-bottom: 16px;
+    margin-bottom: 20px;
+}
+
+.print-brand {
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.6px;
+    text-transform: uppercase;
+    color: var(--primary-light);
+}
+
+.print-sheet-header h2 {
+    font-size: 22px;
+    color: var(--primary);
+    margin: 4px 0;
+}
+
+.print-period {
+    font-size: 13px;
+    color: var(--text-muted);
+}
+
+.print-stamp {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    font-size: 12px;
+    color: var(--text-muted);
+    line-height: 1.6;
+}
+
+.print-stamp strong {
+    font-size: 14px;
+    color: var(--text-main);
+}
+
+.print-section-title {
+    font-size: 15px;
+    color: var(--primary);
+    margin: 22px 0 10px;
+    page-break-after: avoid;
+}
+
+.print-stat-grid {
+    gap: 10px;
+}
+
+.print-stat-grid .stat-card {
+    padding: 12px 14px;
+}
+
+.print-stat-grid .stat-value {
+    font-size: 18px;
+}
+
+.print-table th,
+.print-table td {
+    font-size: 12px;
+    padding: 7px 9px;
+}
+
+.print-signatures {
+    display: flex;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 18px;
+    margin-top: 30px;
+    font-size: 12px;
+    color: var(--text-main);
+}
+
+.print-sheet-footer {
+    margin-top: 18px;
+    padding-top: 10px;
+    border-top: 1px solid var(--border-color);
+    font-size: 11px;
+    color: var(--text-muted);
+    text-align: center;
+}
+
+/* A4 paper setup for the meeting summary */
+@page {
+    size: A4 portrait;
+    margin: 14mm;
+}
+
+@media print {
+    .report-tabs,
+    .report-actions-bar {
+        display: none !important;
+    }
+
+    .print-sheet {
+        max-width: none;
+        margin: 0;
+        padding: 0;
+        border: 0 !important;
+        box-shadow: none !important;
+    }
+
+    .print-sheet-header {
+        border-bottom: 2px solid #123b35 !important;
+    }
+
+    .print-stat-grid .stat-card {
+        background: #ffffff !important;
+        border: 1px solid #cbd5e1 !important;
+        box-shadow: none !important;
+    }
+
+    .print-table th,
+    .print-table td {
+        border: 1px solid #cbd5e1 !important;
+        padding: 5px 7px !important;
+        font-size: 10px !important;
+    }
+
+    .chart-track,
+    .category-bar-track {
+        border: 1px solid #cbd5e1;
+    }
+
+    .chart-fill,
+    .category-bar-fill,
+    .legend-dot,
+    .report-total-row td {
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+    }
+}
+
+/* Small-screen adjustments for reports */
+@media (max-width: 640px) {
+    .report-tabs {
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        -webkit-overflow-scrolling: touch;
+    }
+
+    .report-tab {
+        white-space: nowrap;
+        padding: 9px 12px;
+        font-size: 13px;
+    }
+
+    .chart-row {
+        grid-template-columns: 1fr;
+        gap: 5px;
+    }
+
+    .chart-values {
+        flex-direction: row;
+        justify-content: flex-start;
+        gap: 16px;
+    }
+
+    .chart-legend-note {
+        margin-left: 0;
+    }
+
+    .report-actions-bar {
+        align-items: stretch;
+    }
+
+    .print-filter {
+        min-width: 100%;
+    }
+
+    .print-stamp {
+        align-items: flex-start;
+    }
+}
