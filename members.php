@@ -100,6 +100,12 @@ if (isset($_GET['registered'])) {
         case 'has_loans':
             $message = "Unable to delete member: This member has active or past loan records attached.";
             break;
+        case 'has_insured_loans':
+            $message = "Unable to delete member: This member is recorded as an insurer on a loan. Update the loan insurer first.";
+            break;
+        case 'has_shares':
+            $message = "Unable to delete member: This member has capital share records. Void the shares first if needed (Admin only).";
+            break;
         case 'delete_failed':
             $message = "Unable to delete member. Database operation failed.";
             break;
@@ -116,29 +122,58 @@ if (isset($_GET['registered'])) {
 $search = trim($_GET['search'] ?? '');
 if ($search !== '') {
     $stmt = $conn->prepare("
-        SELECT * FROM members
-        WHERE full_name LIKE ? OR phone LIKE ?
-        ORDER BY id DESC
+        SELECT m.*,
+               COALESCE(ms.total_shares, 0) AS total_shares
+        FROM members m
+        LEFT JOIN (
+            SELECT member_id, SUM(amount) AS total_shares
+            FROM member_shares
+            WHERE is_void = 0
+            GROUP BY member_id
+        ) ms ON ms.member_id = m.id
+        WHERE m.full_name LIKE ? OR m.phone LIKE ?
+        ORDER BY m.id DESC
     ");
     $searchTerm = "%{$search}%";
     $stmt->bind_param("ss", $searchTerm, $searchTerm);
     $stmt->execute();
     $members = $stmt->get_result();
 } else {
-    $members = $conn->query("SELECT * FROM members ORDER BY id DESC");
+    $members = $conn->query("
+        SELECT m.*,
+               COALESCE(ms.total_shares, 0) AS total_shares
+        FROM members m
+        LEFT JOIN (
+            SELECT member_id, SUM(amount) AS total_shares
+            FROM member_shares
+            WHERE is_void = 0
+            GROUP BY member_id
+        ) ms ON ms.member_id = m.id
+        ORDER BY m.id DESC
+    ");
 }
 
 // Total members count
 $totalResult = $conn->query("SELECT COUNT(*) AS total FROM members");
 $totalMembers = (int)($totalResult ? $totalResult->fetch_assoc()['total'] : 0);
 
+// Total capital shares (equity)
+$totalSharesResult = $conn->query("SELECT COALESCE(SUM(amount), 0) AS total_shares FROM member_shares WHERE is_void = 0");
+$totalCapitalShares = (float)($totalSharesResult ? ($totalSharesResult->fetch_assoc()['total_shares'] ?? 0) : 0);
+
 require_once __DIR__ . '/includes/header.php';
 ?>
 
 <!-- Statistics Banner -->
-<div class="stat-banner stat-banner-blue">
-    <span>Total Registered Members</span>
-    <strong><?= $totalMembers ?> Members</strong>
+<div class="stat-grid" style="margin-bottom: 20px;">
+    <div class="stat-banner stat-banner-blue" style="margin-bottom:0;">
+        <span>Total Registered Members</span>
+        <strong><?= $totalMembers ?> Members</strong>
+    </div>
+    <div class="stat-banner" style="margin-bottom:0; background: #f3effa; border: 1px solid #d8cfee;">
+        <span style="color:#5a3d8a;">Total Capital Shares (Equity, not income)</span>
+        <strong style="color:#4b2f7a;"><?= number_format($totalCapitalShares) ?> RWF</strong>
+    </div>
 </div>
 
 <?php if ($message !== ''): ?>
@@ -220,6 +255,7 @@ require_once __DIR__ . '/includes/header.php';
                     <th>Full Name</th>
                     <th>Phone</th>
                     <th>Address</th>
+                    <th>Capital Shares</th>
                     <th>Registered On</th>
                     <th>Actions</th>
                 </tr>
@@ -232,6 +268,9 @@ require_once __DIR__ . '/includes/header.php';
                             <td data-label="Full Name"><strong><?= htmlspecialchars($row['full_name']) ?></strong></td>
                             <td data-label="Phone"><?= htmlspecialchars($row['phone'] ?? '—') ?></td>
                             <td data-label="Address"><?= htmlspecialchars($row['address'] ?? '—') ?></td>
+                            <td data-label="Capital Shares" style="color:#6541a5; font-weight:600;">
+                                <?= number_format((float)($row['total_shares'] ?? 0)) ?> RWF
+                            </td>
                             <td data-label="Registered On"><?= htmlspecialchars(substr($row['created_at'], 0, 10)) ?></td>
                             <td data-label="Actions">
                                 <div style="display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap;">
@@ -258,7 +297,7 @@ require_once __DIR__ . '/includes/header.php';
                     <?php endwhile; ?>
                 <?php else: ?>
                     <tr>
-                        <td colspan="6" class="empty-td" style="text-align: center; padding: 28px; color: var(--text-muted);">
+                        <td colspan="7" class="empty-td" style="text-align: center; padding: 28px; color: var(--text-muted);">
                             <?= $search !== '' ? 'No members found matching your search.' : 'No members registered yet.' ?>
                         </td>
                     </tr>

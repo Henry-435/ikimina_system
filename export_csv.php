@@ -13,7 +13,7 @@ require_once __DIR__ . '/includes/reports_data.php';
 require_login();
 
 $type = (string)($_GET['type'] ?? '');
-$allowedTypes = ['cashflow', 'expenses', 'statement', 'loans', 'contributions'];
+$allowedTypes = ['cashflow', 'expenses', 'statement', 'loans', 'contributions', 'interest'];
 
 if (!in_array($type, $allowedTypes, true)) {
     http_response_code(400);
@@ -69,12 +69,13 @@ switch ($type) {
             'Expenses (RWF)',
             'Loan Payouts (RWF)',
             'Repayments Received (RWF)',
+            'Capital Shares Equity (RWF)',
             'Net Cash Movement (RWF)',
         ];
-        $sum = ['income' => 0.0, 'expenses' => 0.0, 'payouts' => 0.0, 'repayments' => 0.0, 'net' => 0.0];
+        $sum = ['income' => 0.0, 'expenses' => 0.0, 'payouts' => 0.0, 'repayments' => 0.0, 'shares' => 0.0, 'net' => 0.0];
         foreach ($months as $month) {
             foreach ($sum as $key => $unused) {
-                $sum[$key] += (float)$month[$key];
+                $sum[$key] += (float)($month[$key] ?? 0);
             }
             $rows[] = [
                 csv_text($month['label']),
@@ -82,6 +83,7 @@ switch ($type) {
                 csv_money($month['expenses']),
                 csv_money($month['payouts']),
                 csv_money($month['repayments']),
+                csv_money($month['shares'] ?? 0),
                 csv_money($month['net']),
             ];
         }
@@ -91,6 +93,7 @@ switch ($type) {
             csv_money($sum['expenses']),
             csv_money($sum['payouts']),
             csv_money($sum['repayments']),
+            csv_money($sum['shares']),
             csv_money($sum['net']),
         ];
         break;
@@ -152,6 +155,7 @@ switch ($type) {
         $headers = [
             'Member', 'Principal (RWF)', 'Total Due (RWF)', 'Amount Paid (RWF)',
             'Remaining (RWF)', 'Loan Date', 'Due Date', 'Status', 'Days Overdue',
+            'Insurer',
         ];
         foreach ($loans as $loan) {
             $rows[] = [
@@ -164,6 +168,7 @@ switch ($type) {
                 csv_text($loan['due_date']),
                 csv_text($loan['status']),
                 csv_int($loan['days_overdue']),
+                csv_text($loan['insurer_name'] ?? ''),
             ];
         }
         break;
@@ -185,6 +190,22 @@ switch ($type) {
                 csv_text($contribution['description'] ?? ''),
             ];
         }
+        break;
+
+    case 'interest':
+        $interestReceived = rp_get_interest_received($conn, $from, $to);
+        $interestDueUnpaid = rp_get_interest_due_unpaid($conn);
+        $headers = ['Metric', 'Amount (RWF)', 'Notes'];
+        $rows[] = [
+            'Interest Received (Cash)',
+            csv_money($interestReceived),
+            csv_text('Sum of repayments.interest_part for non-void repayments in period (MONTHLY loan split).'),
+        ];
+        $rows[] = [
+            'Interest Due but Unpaid',
+            csv_money($interestDueUnpaid),
+            csv_text('Recorded monthly interest schedule due on/before today but not yet paid.'),
+        ];
         break;
 }
 

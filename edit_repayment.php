@@ -8,6 +8,7 @@ $activePage = 'repayments';
 
 require_once __DIR__ . '/config/database.php';
 require_once __DIR__ . '/includes/auth.php';
+require_once __DIR__ . '/includes/loan_interest.php';
 
 require_admin();
 
@@ -19,7 +20,7 @@ if (!$id || $id < 1) {
 
 // Fetch repayment
 $stmt = $conn->prepare("
-    SELECT r.*, m.full_name, l.total_due, l.due_date
+    SELECT r.*, m.full_name, l.total_due, l.due_date, l.interest_model
     FROM repayments r
     INNER JOIN loans l ON r.loan_id = l.id
     INNER JOIN members m ON l.member_id = m.id
@@ -40,6 +41,7 @@ if ((int)$repayment['is_void'] === 1) {
 }
 
 $loanId = (int)$repayment['loan_id'];
+$loanModel = loan_interest_normalize_model($repayment['interest_model'] ?? 'UPFRONT');
 
 // Calculate sum of other active repayments for this loan
 $otherStmt = $conn->prepare("
@@ -72,7 +74,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $dateObj = DateTime::createFromFormat('Y-m-d', $payment_date);
         $validDate = ($dateObj && $dateObj->format('Y-m-d') === $payment_date);
 
-        if (!$account_id || $amount === false || $amount <= 0 || !$validDate) {
+        if ($loanModel === 'MONTHLY') {
+            $message = "This repayment belongs to a MONTHLY-interest loan. To keep interest/principal allocation correct, please void this repayment and record it again.";
+            $messageType = "error";
+        } elseif (!$account_id || $amount === false || $amount <= 0 || !$validDate) {
             $message = "Please enter valid repayment information.";
             $messageType = "error";
         } elseif ($amount > $maxAllowed) {
@@ -133,9 +138,16 @@ require_once __DIR__ . '/includes/header.php';
     <div style="background: var(--bg-subtle); padding: 14px; border-radius: var(--radius-md); margin-bottom: 20px; font-size: 14px;">
         <p><strong>Member:</strong> <?= htmlspecialchars($repayment['full_name']) ?></p>
         <p><strong>Loan ID:</strong> #<?= (int)$loanId ?></p>
+        <p><strong>Loan Model:</strong> <?= htmlspecialchars($loanModel) ?></p>
         <p><strong>Total Due:</strong> <?= number_format($totalDue) ?> RWF</p>
         <p><strong>Max Allowed for this Payment:</strong> <?= number_format($maxAllowed, 2) ?> RWF</p>
     </div>
+
+    <?php if ($loanModel === 'MONTHLY'): ?>
+        <div class="alert alert-warning">
+            This is a MONTHLY-interest loan repayment. Editing is locked to protect interest/principal allocation. If it was entered wrong, void it and record the correct repayment.
+        </div>
+    <?php endif; ?>
 
     <form method="POST" action="edit_repayment.php?id=<?= (int)$id ?>" class="form-grid">
         <?= csrf_field() ?>

@@ -23,12 +23,15 @@ $cashflow = rp_get_monthly_cashflow($conn, $from, $to);
 $loans = rp_get_loans_overview($conn, $from, $to);
 $recent = rp_get_recent_activity($conn, $from, $to, 10);
 
-$totals = ['income' => 0.0, 'expenses' => 0.0, 'payouts' => 0.0, 'repayments' => 0.0, 'net' => 0.0];
+$totals = ['income' => 0.0, 'expenses' => 0.0, 'payouts' => 0.0, 'repayments' => 0.0, 'shares' => 0.0, 'net' => 0.0];
 foreach ($cashflow as $month) {
     foreach ($totals as $key => $unused) {
-        $totals[$key] += (float)$month[$key];
+        $totals[$key] += (float)($month[$key] ?? 0);
     }
 }
+
+$interestReceived = rp_get_interest_received($conn, $from, $to);
+$interestDueUnpaid = rp_get_interest_due_unpaid($conn);
 
 $outstanding = 0.0;
 $overdue = [];
@@ -129,6 +132,10 @@ require_once __DIR__ . '/includes/header.php';
             <div class="stat-value"><?= number_format($totals['repayments']) ?> RWF</div>
         </div>
         <div class="stat-card">
+            <div class="stat-label">Capital Shares (Equity)</div>
+            <div class="stat-value" style="color: #6541a5;"><?= number_format($totals['shares']) ?> RWF</div>
+        </div>
+        <div class="stat-card">
             <div class="stat-label">Net Cash Movement</div>
             <div class="stat-value" style="color: <?= $totals['net'] >= 0 ? 'var(--success)' : 'var(--danger)' ?>;">
                 <?= number_format($totals['net']) ?> RWF
@@ -137,6 +144,14 @@ require_once __DIR__ . '/includes/header.php';
         <div class="stat-card">
             <div class="stat-label">Outstanding Loans</div>
             <div class="stat-value" style="color: var(--danger);"><?= number_format($outstanding) ?> RWF</div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-label">Interest Received (Cash)</div>
+            <div class="stat-value" style="color: #0f766e;"><?= number_format($interestReceived) ?> RWF</div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-label">Interest Due but Unpaid</div>
+            <div class="stat-value" style="color: #b45309;"><?= number_format($interestDueUnpaid) ?> RWF</div>
         </div>
     </div>
 
@@ -180,6 +195,7 @@ require_once __DIR__ . '/includes/header.php';
             <thead>
                 <tr>
                     <th>Member</th>
+                    <th>Insurer</th>
                     <th>Principal</th>
                     <th>Remaining</th>
                     <th>Due Date</th>
@@ -191,6 +207,7 @@ require_once __DIR__ . '/includes/header.php';
                     <?php foreach ($overdue as $loan): ?>
                         <tr>
                             <td><?= htmlspecialchars($loan['full_name']) ?></td>
+                            <td><?= $loan['insurer_name'] !== null ? htmlspecialchars($loan['insurer_name']) : '—' ?></td>
                             <td><?= number_format($loan['principal']) ?> RWF</td>
                             <td><strong><?= number_format($loan['remaining_balance']) ?> RWF</strong></td>
                             <td><?= htmlspecialchars($loan['due_date']) ?></td>
@@ -198,7 +215,7 @@ require_once __DIR__ . '/includes/header.php';
                         </tr>
                     <?php endforeach; ?>
                 <?php else: ?>
-                    <tr><td colspan="5" class="empty-td" style="text-align: center; padding: 18px; color: var(--text-muted);">No overdue loans in this period.</td></tr>
+                    <tr><td colspan="6" class="empty-td" style="text-align: center; padding: 18px; color: var(--text-muted);">No overdue loans in this period.</td></tr>
                 <?php endif; ?>
             </tbody>
         </table>

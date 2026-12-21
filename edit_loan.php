@@ -8,8 +8,19 @@ $activePage = 'loans';
 
 require_once __DIR__ . '/config/database.php';
 require_once __DIR__ . '/includes/auth.php';
+require_once __DIR__ . '/includes/loan_interest.php';
 
 require_admin();
+
+function loan_edit_insurer_exists(mysqli $conn, int $insurerId): bool {
+    $stmt = $conn->prepare("SELECT id FROM members WHERE id = ?");
+    if (!$stmt) return false;
+    $stmt->bind_param("i", $insurerId);
+    $stmt->execute();
+    $row = $stmt->get_result()->fetch_assoc();
+    $stmt->close();
+    return $row !== null;
+}
 
 $id = filter_input(INPUT_GET, 'id', FILTER_VALIDATE_INT);
 if (!$id || $id < 1) {
@@ -32,6 +43,8 @@ if ((int)$loan['is_void'] === 1) {
     die("This loan has been voided and cannot be edited.");
 }
 
+$loanModel = loan_interest_normalize_model($loan['interest_model'] ?? 'UPFRONT');
+
 // Calculate how much has been repaid
 $paidStmt = $conn->prepare("SELECT COALESCE(SUM(amount), 0) AS paid FROM repayments WHERE loan_id = ? AND is_void = 0");
 $paidStmt->bind_param("i", $id);
@@ -49,6 +62,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     } else {
         $member_id = filter_input(INPUT_POST, 'member_id', FILTER_VALIDATE_INT);
         $account_id = filter_input(INPUT_POST, 'account_id', FILTER_VALIDATE_INT);
+        $insurer_id = filter_input(INPUT_POST, 'insurer_member_id', FILTER_VALIDATE_INT);
+        $insurer_id = ($insurer_id && $insurer_id > 0) ? (int)$insurer_id : null;
         $rawPrincipal = filter_input(INPUT_POST, 'principal', FILTER_VALIDATE_FLOAT);
         $principal = ($rawPrincipal !== false) ? round((float)$rawPrincipal, 2) : false;
         $rawInterest = filter_input(INPUT_POST, 'interest_amount', FILTER_VALIDATE_FLOAT);
@@ -64,8 +79,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             ($dueDateObj->format('Y-m-d') === $due_date) &&
             ($due_date >= $loan_date);
 
-        if (!$member_id || !$account_id || $principal === false || $principal <= 0 || $interest < 0 || !$validDates) {
+        if ($loanModel === 'MONTHLY') {
+            $message = "MONTHLY-interest loans cannot be edited here yet (to protect the interest schedule). If the loan was entered wrong and has no repayments, void it and create a new one.";
+            $messageType = "error";
+        } elseif (!$member_id || !$account_id || $principal === false || $principal <= 0 || $interest < 0 || !$validDates) {
             $message = "Please enter valid loan information. Due date cannot be before loan date.";
+            $messageType = "error";
+        } elseif ($insurer_id !== null && $insurer_id === (int)$member_id) {
+            $message = "The insurer must be a different member from the borrower.";
+            $messageType = "error";
+        } elseif ($insurer_id !== null && !loan_edit_insurer_exists($conn, $insurer_id)) {
+            $message = "Selected insurer was not found.";
             $messageType = "error";
         } else {
             $total_due = round($principal + $interest, 2);
@@ -79,10 +103,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
                 $up = $conn->prepare("
                     UPDATE loans 
-                    SET member_id = ?, disbursement_account_id = ?, principal = ?, interest_amount = ?, total_due = ?, loan_date = ?, due_date = ?, status = ?
+                    SET member_id = ?, insurer_member_id = ?, disbursement_account_id = ?, principal = ?, interest_amount = ?, total_due = ?, loan_date = ?, due_date = ?, status = ?
                     WHERE id = ?
                 ");
-                $up->bind_param("iidddsssi", $member_id, $account_id, $principal, $interest, $total_due, $loan_date, $due_date, $newStatus, $id);
+                $up->bind_param("iiidddsssi", $member_id, $insurer_id, $account_id, $principal, $interest, $total_due, $loan_date, $due_date, $newStatus, $id);
 
                 if ($up->execute()) {
                     $up->close();
@@ -100,6 +124,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 }
 
 $members = $conn->query("SELECT id, full_name FROM members ORDER BY full_name ASC");
+$insurerMembers = $conn->query("SELECT id, full_name FROM members ORDER BY full_name ASC");
 $accounts = $conn->query("SELECT id, account_name FROM financial_accounts ORDER BY account_name ASC");
 
 require_once __DIR__ . '/includes/header.php';
@@ -123,6 +148,12 @@ require_once __DIR__ . '/includes/header.php';
         </div>
     <?php endif; ?>
 
+    <?php if ($loanModel === 'MONTHLY'): ?>
+        <div class="alert alert-warning">
+            This is a MONTHLY-interest loan (manual monthly interest). Editing is locked to protect the interest schedule and totals. If entered wrong, void it (only when no active repayments) and create a new one.
+        </div>
+    <?php endif; ?>
+
     <form method="POST" action="edit_loan.php?id=<?= (int)$id ?>" class="form-grid">
         <?= csrf_field() ?>
 
@@ -132,6 +163,18 @@ require_once __DIR__ . '/includes/header.php';
                 <?php while ($m = $members->fetch_assoc()): ?>
                     <option value="<?= (int)$m['id'] ?>" <?= (int)$loan['member_id'] === (int)$m['id'] ? 'selected' : '' ?>>
                         <?= htmlspecialchars($m['full_name']) ?> (#<?= (int)$m['id'] ?>)
+                    </option>
+                <?php endwhile; ?>
+            </select>
+        </div>
+
+        <div class="form-group">
+            <label for="insurer_member_id">Insurer (optional)</label>
+            <select id="insurer_member_id" name="insurer_member_id">
+                <option value="">No insurer</option>
+                <?php while ($ins = $insurerMembers->fetch_assoc()): ?>
+                    <option value="<?= (int)$ins['id'] ?>" <?= ((int)($loan['insurer_member_id'] ?? 0) === (int)$ins['id']) ? 'selected' : '' ?>>
+                        <?= htmlspecialchars($ins['full_name']) ?> (#<?= (int)$ins['id'] ?>)
                     </option>
                 <?php endwhile; ?>
             </select>

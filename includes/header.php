@@ -18,11 +18,15 @@ $activePage = $activePage ?? 'dashboard';
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="theme-color" content="#166534">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="mobile-web-app-title" content="Ikimina">
     <title><?= htmlspecialchars($pageTitle) ?></title>
-    <link rel="icon" type="image/png" href="assets/images/favicon.png">
-    <link rel="shortcut icon" type="image/png" href="assets/images/favicon.png">
-    <link rel="apple-touch-icon" href="assets/images/favicon.png">
+    <link rel="icon" type="image/png" href="assets/icons/icon-original.png?v=4">
+    <link rel="apple-touch-icon" href="assets/icons/icon-original.png?v=4">
     <link rel="stylesheet" href="assets/style.css">
+    <?php require_once __DIR__ . '/pwa_manifest.php'; ?>
 </head>
 <body>
 <div class="app-container">
@@ -57,13 +61,22 @@ $activePage = $activePage ?? 'dashboard';
             <a href="repayments.php" class="nav-link <?= $activePage === 'repayments' ? 'active' : '' ?>">
                 <span>🔄</span> Repayments
             </a>
+            <a href="kogosha.php" class="nav-link <?= $activePage === 'kogosha' ? 'active' : '' ?>">
+                <span>🎓</span> Kogosha
+            </a>
             <a href="transfers.php" class="nav-link <?= $activePage === 'transfers' ? 'active' : '' ?>">
                 <span>↔️</span> Transfers
             </a>
             <a href="reports.php" class="nav-link <?= $activePage === 'reports' ? 'active' : '' ?>">
                 <span>📈</span> Reports
             </a>
+            <a href="app_install.php" class="nav-link <?= $activePage === 'install' ? 'active' : '' ?>">
+                <span>📲</span> Install App
+            </a>
             <?php if (is_admin()): ?>
+            <a href="import.php" class="nav-link <?= $activePage === 'import' ? 'active' : '' ?>">
+                <span>📥</span> Import
+            </a>
             <a href="users.php" class="nav-link <?= $activePage === 'users' ? 'active' : '' ?>">
                 <span>⚙️</span> Users
             </a>
@@ -97,6 +110,7 @@ $activePage = $activePage ?? 'dashboard';
                 <h1 class="page-title"><?= htmlspecialchars($pageTitle) ?></h1>
             </div>
             <div class="topbar-right">
+                <a href="app_install.php" class="btn btn-secondary btn-sm" title="Install or download the Ikimina app">📲 Install App</a>
                 <span class="user-role-badge role-<?= strtolower($currentUser['role']) ?>">
                     <?= htmlspecialchars($currentUser['role']) ?>
                 </span>

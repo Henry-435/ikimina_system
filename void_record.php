@@ -9,6 +9,7 @@ $activePage = 'dashboard';
 
 require_once __DIR__ . '/config/database.php';
 require_once __DIR__ . '/includes/auth.php';
+require_once __DIR__ . '/includes/loan_interest.php';
 
 require_admin();
 
@@ -16,7 +17,7 @@ $currentUser = current_user();
 $type = filter_input(INPUT_GET, 'type', FILTER_SANITIZE_STRING) ?? (filter_input(INPUT_POST, 'type', FILTER_SANITIZE_STRING) ?? '');
 $id = filter_input(INPUT_GET, 'id', FILTER_VALIDATE_INT) ?? (filter_input(INPUT_POST, 'id', FILTER_VALIDATE_INT) ?? 0);
 
-$allowedTypes = ['transaction', 'loan', 'repayment', 'transfer'];
+$allowedTypes = ['transaction', 'loan', 'repayment', 'transfer', 'share', 'kogosha_collection'];
 if (!in_array($type, $allowedTypes, true) || $id < 1) {
     header("Location: index.php");
     exit;
@@ -25,6 +26,12 @@ if (!in_array($type, $allowedTypes, true) || $id < 1) {
 $errorMessage = '';
 $recordInfo = null;
 $redirectUrl = 'index.php';
+
+// Optional safe return URL (internal pages only)
+$return = trim((string)($_GET['return'] ?? $_POST['return'] ?? ''));
+if ($return !== '' && preg_match('/^[a-zA-Z0-9_]+\.php(\?[a-zA-Z0-9_=&-]+)?$/', $return)) {
+    $redirectUrl = $return;
+}
 
 // Fetch target record details for preview
 switch ($type) {
@@ -48,9 +55,10 @@ switch ($type) {
 
     case 'loan':
         $stmt = $conn->prepare("
-            SELECT l.*, m.full_name, a.account_name
+            SELECT l.*, m.full_name, im.full_name AS insurer_name, a.account_name
             FROM loans l
             INNER JOIN members m ON l.member_id = m.id
+            LEFT JOIN members im ON l.insurer_member_id = im.id
             LEFT JOIN financial_accounts a ON l.disbursement_account_id = a.id
             WHERE l.id = ?
         ");
@@ -91,6 +99,44 @@ switch ($type) {
         $stmt->close();
         $redirectUrl = 'transfers.php';
         break;
+
+    case 'share':
+        $stmt = $conn->prepare("
+            SELECT ms.*, m.full_name, a.account_name
+            FROM member_shares ms
+            INNER JOIN members m ON ms.member_id = m.id
+            LEFT JOIN financial_accounts a ON ms.account_id = a.id
+            WHERE ms.id = ?
+        ");
+        $stmt->bind_param("i", $id);
+        $stmt->execute();
+        $recordInfo = $stmt->get_result()->fetch_assoc();
+        $stmt->close();
+        if ($recordInfo) {
+            $redirectUrl = 'member_statement.php?id=' . (int)$recordInfo['member_id'];
+        } else {
+            $redirectUrl = 'members.php';
+        }
+        break;
+
+    case 'kogosha_collection':
+        $stmt = $conn->prepare("
+            SELECT kc.*, m.full_name, COALESCE(m.full_name, kc.receiver_name) AS receiver_label
+            FROM kogosha_collections kc
+            LEFT JOIN members m ON kc.member_id = m.id
+            WHERE kc.id = ?
+        ");
+        $stmt->bind_param("i", $id);
+        $stmt->execute();
+        $recordInfo = $stmt->get_result()->fetch_assoc();
+        $stmt->close();
+        $redirectUrl = 'kogosha.php';
+        break;
+}
+
+// If a safe return URL was explicitly provided, respect it.
+if ($return !== '' && preg_match('/^[a-zA-Z0-9_]+\.php(\?[a-zA-Z0-9_=&-]+)?$/', $return)) {
+    $redirectUrl = $return;
 }
 
 if (!$recordInfo) {
@@ -99,7 +145,8 @@ if (!$recordInfo) {
 }
 
 if ((int)$recordInfo['is_void'] === 1) {
-    header("Location: {$redirectUrl}?already_void=1");
+    $sep = (strpos($redirectUrl, '?') !== false) ? '&' : '?';
+    header("Location: {$redirectUrl}{$sep}already_void=1");
     exit;
 }
 
@@ -127,53 +174,116 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
             }
 
+            // Validation for kogosha collection: cannot void if active instalment transactions exist
+            if ($type === 'kogosha_collection' && $errorMessage === '') {
+                $checkTx = $conn->prepare("SELECT COUNT(*) AS total FROM transactions WHERE kogosha_collection_id = ? AND is_void = 0");
+                $checkTx->bind_param("i", $id);
+                $checkTx->execute();
+                $txCount = (int)$checkTx->get_result()->fetch_assoc()['total'];
+                $checkTx->close();
+
+                if ($txCount > 0) {
+                    $errorMessage = "Cannot void this Kogosha collection because active instalment payments exist. Please void the instalment transactions first.";
+                }
+            }
+
             if ($errorMessage === '') {
-                $table = ($type === 'transfer') ? 'transfers' : (($type === 'transaction') ? 'transactions' : (($type === 'loan') ? 'loans' : 'repayments'));
-                $upStmt = $conn->prepare("
-                    UPDATE {$table}
-                    SET is_void = 1, void_reason = ?, voided_by = ?, voided_at = NOW()
-                    WHERE id = ?
-                ");
-                $upStmt->bind_param("sii", $voidReason, $userId, $id);
+                $tableMap = [
+                    'transfer' => 'transfers',
+                    'transaction' => 'transactions',
+                    'loan' => 'loans',
+                    'repayment' => 'repayments',
+                    'share' => 'member_shares',
+                    'kogosha_collection' => 'kogosha_collections',
+                ];
+                $table = $tableMap[$type] ?? '';
+                if ($table === '') {
+                    $errorMessage = 'Invalid record type.';
+                }
+            }
 
-                if ($upStmt->execute()) {
-                    $upStmt->close();
+            if ($errorMessage === '') {
+                try {
+                    $conn->begin_transaction();
 
-                    // If repayment voided, update loan status
                     if ($type === 'repayment') {
-                        $loanId = (int)$recordInfo['loan_id'];
-                        // Recalculate remaining
-                        $ls = $conn->prepare("
-                            SELECT l.total_due, l.due_date, COALESCE(SUM(r.amount), 0) AS paid
-                            FROM loans l
-                            LEFT JOIN repayments r ON l.id = r.loan_id AND r.is_void = 0
-                            WHERE l.id = ?
-                            GROUP BY l.id, l.total_due, l.due_date
-                        ");
-                        $ls->bind_param("i", $loanId);
-                        $ls->execute();
-                        $lData = $ls->get_result()->fetch_assoc();
-                        $ls->close();
+                        // Lock repayment row
+                        $rStmt = $conn->prepare("SELECT id, loan_id, amount, interest_part, principal_part, is_void FROM repayments WHERE id = ? FOR UPDATE");
+                        $rStmt->bind_param("i", $id);
+                        $rStmt->execute();
+                        $repRow = $rStmt->get_result()->fetch_assoc();
+                        $rStmt->close();
+                        if (!$repRow || (int)$repRow['is_void'] === 1) {
+                            throw new Exception('Repayment not found or already voided.');
+                        }
 
-                        if ($lData) {
-                            $newPaid = (float)$lData['paid'];
-                            $tot = (float)$lData['total_due'];
-                            $newStatus = ($newPaid >= $tot) ? 'COMPLETED' : (($lData['due_date'] < date('Y-m-d')) ? 'OVERDUE' : 'ACTIVE');
-                            $upL = $conn->prepare("UPDATE loans SET status = ? WHERE id = ?");
-                            $upL->bind_param("si", $newStatus, $loanId);
-                            $upL->execute();
-                            $upL->close();
+                        // Lock loan
+                        $lStmt = $conn->prepare("SELECT id, total_due, due_date, interest_model FROM loans WHERE id = ? FOR UPDATE");
+                        $loanId = (int)$repRow['loan_id'];
+                        $lStmt->bind_param("i", $loanId);
+                        $lStmt->execute();
+                        $loanRow = $lStmt->get_result()->fetch_assoc();
+                        $lStmt->close();
+                        if (!$loanRow) {
+                            throw new Exception('Loan not found.');
+                        }
+
+                        $upStmt = $conn->prepare("UPDATE repayments SET is_void = 1, void_reason = ?, voided_by = ?, voided_at = NOW() WHERE id = ? AND is_void = 0");
+                        $upStmt->bind_param("sii", $voidReason, $userId, $id);
+                        $upStmt->execute();
+                        $affected = $upStmt->affected_rows;
+                        $upStmt->close();
+                        if ($affected < 1) {
+                            throw new Exception('Unable to void repayment.');
+                        }
+
+                        $model = loan_interest_normalize_model($loanRow['interest_model'] ?? 'UPFRONT');
+                        $interestPart = round((float)($repRow['interest_part'] ?? 0), 2);
+                        if ($model === 'MONTHLY' && $interestPart > 0) {
+                            loan_interest_reverse_payment($conn, $loanId, $interestPart);
+                        }
+
+                        // Recalculate loan status
+                        $sumStmt = $conn->prepare("SELECT COALESCE(SUM(amount), 0) AS paid FROM repayments WHERE loan_id = ? AND is_void = 0");
+                        $sumStmt->bind_param("i", $loanId);
+                        $sumStmt->execute();
+                        $newPaid = round((float)$sumStmt->get_result()->fetch_assoc()['paid'], 2);
+                        $sumStmt->close();
+
+                        $newStatus = loan_interest_new_status((float)$loanRow['total_due'], $newPaid, (string)$loanRow['due_date']);
+                        $upL = $conn->prepare("UPDATE loans SET status = ? WHERE id = ?");
+                        $upL->bind_param("si", $newStatus, $loanId);
+                        $upL->execute();
+                        $upL->close();
+                    } else {
+                        $upStmt = $conn->prepare("
+                            UPDATE {$table}
+                            SET is_void = 1, void_reason = ?, voided_by = ?, voided_at = NOW()
+                            WHERE id = ?
+                        ");
+                        $upStmt->bind_param("sii", $voidReason, $userId, $id);
+                        $upStmt->execute();
+                        $affected = $upStmt->affected_rows;
+                        $upStmt->close();
+                        if ($affected < 1) {
+                            throw new Exception('Unable to void this record.');
                         }
                     }
 
-                    // Log activity
+                    $conn->commit();
                     log_activity($conn, 'VOID', $type, $id, "Reason: {$voidReason}");
 
-                    header("Location: {$redirectUrl}?voided=1");
+                    $sep = (strpos($redirectUrl, '?') !== false) ? '&' : '?';
+                    $suffix = ($type === 'share') ? 'share_voided=1' : 'voided=1';
+                    header("Location: {$redirectUrl}{$sep}{$suffix}");
                     exit;
-                } else {
-                    $errorMessage = "Database update failed: " . htmlspecialchars($conn->error);
-                    $upStmt->close();
+                } catch (Throwable $e) {
+                    $conn->rollback();
+                    log_app_error('Void failed: ' . $e->getMessage());
+                    $errorMessage = "Unable to void this record. " . (($type === 'repayment') ? 'Please try again.' : '');
+                    if ($type === 'loan' && strpos($e->getMessage(), 'repayments') !== false) {
+                        $errorMessage = $e->getMessage();
+                    }
                 }
             }
         }
@@ -211,6 +321,7 @@ require_once __DIR__ . '/includes/header.php';
             <p><strong>Description:</strong> <?= htmlspecialchars($recordInfo['description'] ?? '—') ?></p>
         <?php elseif ($type === 'loan'): ?>
             <p><strong>Member:</strong> <?= htmlspecialchars($recordInfo['full_name']) ?></p>
+            <p><strong>Insurer:</strong> <?= htmlspecialchars($recordInfo['insurer_name'] ?? '—') ?></p>
             <p><strong>Principal:</strong> <?= number_format((float)$recordInfo['principal']) ?> RWF</p>
             <p><strong>Interest:</strong> <?= number_format((float)$recordInfo['interest_amount']) ?> RWF</p>
             <p><strong>Total Due:</strong> <?= number_format((float)$recordInfo['total_due']) ?> RWF</p>
@@ -227,6 +338,22 @@ require_once __DIR__ . '/includes/header.php';
             <p><strong>To:</strong> <?= htmlspecialchars($recordInfo['to_account']) ?></p>
             <p><strong>Amount:</strong> <?= number_format((float)$recordInfo['amount']) ?> RWF</p>
             <p><strong>Date:</strong> <?= htmlspecialchars($recordInfo['transfer_date']) ?></p>
+        <?php elseif ($type === 'share'): ?>
+            <p><strong>Member:</strong> <?= htmlspecialchars($recordInfo['full_name']) ?></p>
+            <p><strong>Share Type:</strong> <?= htmlspecialchars($recordInfo['share_type'] ?? '—') ?></p>
+            <p><strong>Amount:</strong> <?= number_format((float)$recordInfo['amount']) ?> RWF</p>
+            <p><strong>Account:</strong> <?= htmlspecialchars($recordInfo['account_name'] ?? '—') ?></p>
+            <p><strong>Share Date:</strong> <?= htmlspecialchars($recordInfo['share_date'] ?? '—') ?></p>
+            <p><strong>Notes:</strong> <?= htmlspecialchars($recordInfo['notes'] ?? '—') ?></p>
+        <?php elseif ($type === 'kogosha_collection'): ?>
+            <p><strong>Receiver:</strong> <?= htmlspecialchars($recordInfo['receiver_label'] ?? '—') ?>
+                <?php if ((int)($recordInfo['is_member'] ?? 1) === 0): ?>(Not a member)<?php endif; ?>
+            </p>
+            <p><strong>Class:</strong> <?= htmlspecialchars($recordInfo['class_name'] ?? '—') ?></p>
+            <p><strong>Period:</strong> <?= htmlspecialchars($recordInfo['period_label'] ?? '—') ?></p>
+            <p><strong>Students:</strong> <?= (int)($recordInfo['students_count'] ?? 0) ?></p>
+            <p><strong>Expected Amount:</strong> <?= number_format((float)($recordInfo['expected_amount'] ?? 0)) ?> RWF</p>
+            <p><strong>Notes:</strong> <?= htmlspecialchars($recordInfo['notes'] ?? '—') ?></p>
         <?php endif; ?>
     </div>
 
@@ -234,6 +361,7 @@ require_once __DIR__ . '/includes/header.php';
         <?= csrf_field() ?>
         <input type="hidden" name="type" value="<?= htmlspecialchars($type) ?>">
         <input type="hidden" name="id" value="<?= (int)$id ?>">
+        <input type="hidden" name="return" value="<?= htmlspecialchars($return) ?>">
 
         <div class="form-group" style="margin-bottom: 20px;">
             <label for="void_reason">Reason for Voiding <span class="required">*</span></label>

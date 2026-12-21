@@ -68,13 +68,17 @@ $totals = [
     'expenses'   => 0.0,
     'payouts'    => 0.0,
     'repayments' => 0.0,
+    'shares'     => 0.0,
     'net'        => 0.0,
 ];
 foreach ($cashflow as $month) {
     foreach ($totals as $key => $unused) {
-        $totals[$key] += (float)$month[$key];
+        $totals[$key] += (float)($month[$key] ?? 0);
     }
 }
+
+$interestReceived = rp_get_interest_received($conn, $from, $to);
+$interestDueUnpaid = rp_get_interest_due_unpaid($conn);
 
 $expenseGrandTotal = 0.0;
 foreach ($expenseCategories as $category) {
@@ -211,10 +215,25 @@ require_once __DIR__ . '/includes/header.php';
             <div class="stat-value"><?= number_format($totals['repayments']) ?> RWF</div>
         </div>
         <div class="stat-card">
+            <div class="stat-label">Capital Shares (Equity)</div>
+            <div class="stat-value" style="color: #6541a5;"><?= number_format($totals['shares']) ?> RWF</div>
+            <small style="color: var(--text-muted);">Not income</small>
+        </div>
+        <div class="stat-card">
             <div class="stat-label">Net Cash Movement</div>
             <div class="stat-value" style="color: <?= $totals['net'] >= 0 ? 'var(--success)' : 'var(--danger)' ?>;">
                 <?= $totals['net'] >= 0 ? '+' : '-' ?><?= number_format(abs($totals['net'])) ?> RWF
             </div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-label">Interest Received (Cash)</div>
+            <div class="stat-value" style="color: #0f766e;"><?= number_format($interestReceived) ?> RWF</div>
+            <small style="color: var(--text-muted);">Period (repayment interest_part)</small>
+        </div>
+        <div class="stat-card">
+            <div class="stat-label">Interest Due but Unpaid</div>
+            <div class="stat-value" style="color: #b45309;"><?= number_format($interestDueUnpaid) ?> RWF</div>
+            <small style="color: var(--text-muted);">Due now (monthly loans)</small>
         </div>
     </div>
 
@@ -255,9 +274,14 @@ require_once __DIR__ . '/includes/header.php';
     <div class="card">
         <div class="card-title report-card-head">
             <span>Monthly Cash Flow Summary</span>
-            <a class="btn btn-success btn-sm no-print" href="<?= htmlspecialchars(export_link($baseParams, 'cashflow'), ENT_QUOTES, 'UTF-8') ?>">
-                ⬇ Download CSV
-            </a>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                <a class="btn btn-success btn-sm no-print" href="<?= htmlspecialchars(export_link($baseParams, 'cashflow'), ENT_QUOTES, 'UTF-8') ?>">
+                    ⬇ Download CSV
+                </a>
+                <a class="btn btn-secondary btn-sm no-print" href="<?= htmlspecialchars(export_link($baseParams, 'interest'), ENT_QUOTES, 'UTF-8') ?>">
+                    ⬇ Interest CSV
+                </a>
+            </div>
         </div>
         <div class="table-wrapper">
             <table class="app-table responsive-table">
@@ -268,6 +292,7 @@ require_once __DIR__ . '/includes/header.php';
                         <th>Expenses</th>
                         <th>Loan Payouts</th>
                         <th>Repayments Received</th>
+                        <th>Capital Shares (Equity)</th>
                         <th>Net Cash Movement</th>
                     </tr>
                 </thead>
@@ -280,13 +305,14 @@ require_once __DIR__ . '/includes/header.php';
                                 <td data-label="Expenses" class="amount-expense"><?= number_format($month['expenses']) ?> RWF</td>
                                 <td data-label="Loan Payouts"><?= number_format($month['payouts']) ?> RWF</td>
                                 <td data-label="Repayments Received" class="amount-income"><?= number_format($month['repayments']) ?> RWF</td>
+                                <td data-label="Capital Shares (Equity)" style="color: #6541a5;"><?= number_format((float)($month['shares'] ?? 0)) ?> RWF</td>
                                 <td data-label="Net Cash Movement" style="color: <?= $month['net'] >= 0 ? 'var(--success)' : 'var(--danger)' ?>;">
                                     <strong><?= $month['net'] >= 0 ? '+' : '-' ?><?= number_format(abs($month['net'])) ?> RWF</strong>
                                 </td>
                             </tr>
                         <?php endforeach; ?>
                     <?php else: ?>
-                        <tr><td colspan="6" class="empty-td" style="text-align: center; padding: 28px; color: var(--text-muted);">No cash flow records in this period.</td></tr>
+                        <tr><td colspan="7" class="empty-td" style="text-align: center; padding: 28px; color: var(--text-muted);">No cash flow records in this period.</td></tr>
                     <?php endif; ?>
                 </tbody>
                 <tfoot>
@@ -296,6 +322,7 @@ require_once __DIR__ . '/includes/header.php';
                         <td data-label="Expenses" class="amount-expense"><?= number_format($totals['expenses']) ?> RWF</td>
                         <td data-label="Loan Payouts"><?= number_format($totals['payouts']) ?> RWF</td>
                         <td data-label="Repayments Received" class="amount-income"><?= number_format($totals['repayments']) ?> RWF</td>
+                        <td data-label="Capital Shares (Equity)" style="color: #6541a5;"><?= number_format($totals['shares']) ?> RWF</td>
                         <td data-label="Net Cash Movement"><strong><?= number_format($totals['net']) ?> RWF</strong></td>
                     </tr>
                 </tfoot>
@@ -494,6 +521,7 @@ require_once __DIR__ . '/includes/header.php';
                 <thead>
                     <tr>
                         <th>Member</th>
+                        <th>Insurer</th>
                         <th>Principal</th>
                         <th>Total Due</th>
                         <th>Amount Paid</th>
@@ -513,6 +541,7 @@ require_once __DIR__ . '/includes/header.php';
                                         <?= htmlspecialchars($loan['full_name']) ?>
                                     </a>
                                 </td>
+                                <td data-label="Insurer"><?= $loan['insurer_name'] !== null ? htmlspecialchars($loan['insurer_name']) : '—' ?></td>
                                 <td data-label="Principal"><?= number_format($loan['principal']) ?> RWF</td>
                                 <td data-label="Total Due"><strong><?= number_format($loan['total_due']) ?> RWF</strong></td>
                                 <td data-label="Amount Paid" class="amount-income"><?= number_format($loan['amount_paid']) ?> RWF</td>
@@ -531,7 +560,7 @@ require_once __DIR__ . '/includes/header.php';
                         <?php endforeach; ?>
                     <?php else: ?>
                         <tr>
-                            <td colspan="9" class="empty-td" style="text-align: center; padding: 28px; color: var(--text-muted);">No outstanding loans in this period.</td>
+                            <td colspan="10" class="empty-td" style="text-align: center; padding: 28px; color: var(--text-muted);">No outstanding loans in this period.</td>
                         </tr>
                     <?php endif; ?>
                 </tbody>

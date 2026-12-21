@@ -27,5 +27,26 @@
 </div> <!-- /.app-container -->
 
 <script src="assets/web.js"></script>
+<script>
+// Capture the PWA install prompt so the Install App button can use it later.
+window.ikiminaInstallPrompt = null;
+window.addEventListener('beforeinstallprompt', function (event) {
+  event.preventDefault();
+  window.ikiminaInstallPrompt = event;
+  window.dispatchEvent(new Event('ikiminaInstallReady'));
+});
+window.addEventListener('appinstalled', function () {
+  window.ikiminaInstallPrompt = null;
+  window.dispatchEvent(new Event('ikiminaInstallHidden'));
+});
+
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', function () {
+    navigator.serviceWorker.register('./sw.js').catch(function () {
+      // Silent fail: app still works without PWA install/offline support.
+    });
+  });
+}
+</script>
 </body>
 </html>

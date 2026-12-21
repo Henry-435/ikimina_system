@@ -103,10 +103,33 @@ require_once __DIR__ . '/includes/header.php';
     </div>
 
     <div class="stat-card">
+        <div class="stat-label">Capital Shares (Equity)</div>
+        <div class="stat-value" style="color: #6541a5;">
+            <?= number_format((float)($summary['total_capital_shares'] ?? 0)) ?> RWF
+        </div>
+    </div>
+
+    <div class="stat-card">
         <div class="stat-label">Outstanding Loans</div>
         <div class="stat-value" style="color: var(--warning);">
             <?= number_format((float)($summary['outstanding_loans'] ?? 0)) ?> RWF
         </div>
+    </div>
+
+    <div class="stat-card">
+        <div class="stat-label">Interest Received (Cash)</div>
+        <div class="stat-value" style="color: #0f766e;">
+            <?= number_format((float)($summary['interest_received'] ?? 0)) ?> RWF
+        </div>
+        <small style="color: var(--text-muted);">From loan repayments (actual)</small>
+    </div>
+
+    <div class="stat-card">
+        <div class="stat-label">Interest Due but Unpaid</div>
+        <div class="stat-value" style="color: #b45309;">
+            <?= number_format((float)($summary['interest_due_unpaid'] ?? 0)) ?> RWF
+        </div>
+        <small style="color: var(--text-muted);">Recorded monthly interest not yet paid</small>
     </div>
 </div>
 

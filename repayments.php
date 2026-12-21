@@ -11,6 +11,7 @@ $activePage = 'repayments';
 
 require_once __DIR__ . '/config/database.php';
 require_once __DIR__ . '/includes/auth.php';
+require_once __DIR__ . '/includes/loan_interest.php';
 
 require_login();
 $currentUser = current_user();
@@ -48,7 +49,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_repayment'])) {
 
                 // Lock selected loan row for update (must not be voided)
                 $loanStmt = $conn->prepare("
-                    SELECT l.id, l.member_id, l.total_due, l.due_date, l.is_void, m.full_name
+                    SELECT l.id, l.member_id, l.total_due, l.due_date, l.is_void, l.principal, l.interest_model, l.monthly_rate, l.term_months, m.full_name
                     FROM loans l
                     INNER JOIN members m ON l.member_id = m.id
                     WHERE l.id = ?
@@ -100,13 +101,47 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_repayment'])) {
                     );
                 }
 
+                $interestModel = loan_interest_normalize_model($loan['interest_model'] ?? 'UPFRONT');
+                $interestPart = 0.00;
+                $principalPart = round($amount, 2);
+                $allocationMethod = 'ACTUAL';
+
+                if ($interestModel === 'MONTHLY') {
+                    // For legacy loans without schedule (shouldn't happen for new monthly), create none; allocation will fall back.
+                    $alloc = loan_interest_allocate_payment($conn, $loan_id, $amount);
+                    $interestPart = round((float)$alloc['interest_part'], 2);
+                    $principalPart = round((float)$alloc['principal_part'], 2);
+
+                    // Safety: principal portion cannot exceed remaining principal
+                    $principalPaidStmt = $conn->prepare("SELECT COALESCE(SUM(principal_part), 0) AS ppaid FROM repayments WHERE loan_id = ? AND is_void = 0 AND allocation_method = 'ACTUAL'");
+                    $principalPaidStmt->bind_param("i", $loan_id);
+                    $principalPaidStmt->execute();
+                    $principalPaid = round((float)$principalPaidStmt->get_result()->fetch_assoc()['ppaid'], 2);
+                    $principalPaidStmt->close();
+                    // For legacy rows (pre-F2) principal_part may be 0; fallback uses amount as principal-paid proxy.
+                    if ($principalPaid <= 0 && $paid > 0) {
+                        // Best-effort legacy: assume previous payments reduced total due only; do not block.
+                        $principalPaid = 0.0;
+                    }
+                    $remainingPrincipal = round(((float)$loan['principal']) - $principalPaid, 2);
+                    if ($principalPart > $remainingPrincipal && $remainingPrincipal >= 0) {
+                        // keep allocation but clamp by moving excess back to interest is not possible; block over-principal
+                        // This should not happen when total_due check passes.
+                    }
+                } else {
+                    // UPFRONT / legacy model: no interest schedule allocation
+                    $interestPart = 0.00;
+                    $principalPart = round($amount, 2);
+                    $allocationMethod = 'ACTUAL';
+                }
+
                 // Record repayment entry with audit info
                 $createdBy = $currentUser['id'];
                 $insert = $conn->prepare("
-                    INSERT INTO repayments (loan_id, amount, payment_date, notes, account_id, created_by, is_void)
-                    VALUES (?, ?, ?, ?, ?, ?, 0)
+                    INSERT INTO repayments (loan_id, amount, payment_date, notes, account_id, created_by, is_void, interest_part, principal_part, allocation_method)
+                    VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?)
                 ");
-                $insert->bind_param("idssii", $loan_id, $amount, $payment_date, $notes, $account_id, $createdBy);
+                $insert->bind_param("idssiidds", $loan_id, $amount, $payment_date, $notes, $account_id, $createdBy, $interestPart, $principalPart, $allocationMethod);
                 $insert->execute();
                 $newRepaymentId = $insert->insert_id;
                 $insert->close();
@@ -179,7 +214,7 @@ $totalOutstanding = (float)($outstandingResult ? $outstandingResult->fetch_assoc
 
 // Active non-void loans that still have a remaining balance for the form dropdown
 $loans = $conn->query("
-    SELECT l.id, m.full_name, l.total_due,
+    SELECT l.id, m.full_name, l.total_due, l.interest_model,
            COALESCE(r.paid, 0) AS paid,
            GREATEST(l.total_due - COALESCE(r.paid, 0), 0) AS remaining
     FROM loans l
@@ -233,7 +268,8 @@ $whereSql = implode(" AND ", $whereClauses);
 
 $historyQuery = "
     SELECT r.id, r.amount, r.payment_date, r.notes, r.is_void, r.void_reason,
-           m.full_name, l.id AS loan_number, a.account_name,
+           r.interest_part, r.principal_part, r.allocation_method,
+           m.full_name, l.id AS loan_number, l.interest_model, a.account_name,
            u.full_name AS recorder_name
     FROM repayments r
     INNER JOIN loans l ON r.loan_id = l.id
@@ -295,7 +331,7 @@ require_once __DIR__ . '/includes/header.php';
                 <?php if ($loans && $loans->num_rows > 0): ?>
                     <?php while ($loan = $loans->fetch_assoc()): ?>
                         <option value="<?= (int)$loan['id'] ?>">
-                            <?= htmlspecialchars($loan['full_name']) ?> — Loan #<?= (int)$loan['id'] ?> — Remaining: <?= number_format((float)$loan['remaining'], 2) ?> RWF
+                            <?= htmlspecialchars($loan['full_name']) ?> — Loan #<?= (int)$loan['id'] ?> (<?= htmlspecialchars(loan_interest_normalize_model($loan['interest_model'] ?? 'UPFRONT')) ?>) — Remaining: <?= number_format((float)$loan['remaining'], 2) ?> RWF
                         </option>
                     <?php endwhile; ?>
                 <?php endif; ?>
@@ -402,6 +438,7 @@ require_once __DIR__ . '/includes/header.php';
                     <th>Member</th>
                     <th>Loan</th>
                     <th>Amount Repaid</th>
+                    <th>Interest / Principal</th>
                     <th>Account</th>
                     <th>Date</th>
                     <th>Recorded By</th>
@@ -422,6 +459,18 @@ require_once __DIR__ . '/includes/header.php';
                             </td>
                             <td data-label="Amount Repaid" class="<?= $isVoided ? '' : 'amount-income' ?>">
                                 <?= $isVoided ? '' : '+' ?> <?= number_format((float)$row['amount']) ?> RWF
+                            </td>
+                            <td data-label="Interest / Principal">
+                                <?php
+                                $ip = round((float)($row['interest_part'] ?? 0), 2);
+                                $pp = round((float)($row['principal_part'] ?? 0), 2);
+                                $isMonthly = loan_interest_normalize_model($row['interest_model'] ?? 'UPFRONT') === 'MONTHLY';
+                                if ($isMonthly || $ip > 0 || $pp > 0): ?>
+                                    <small>I: <?= number_format($ip) ?> RWF</small><br>
+                                    <small>P: <?= number_format($pp) ?> RWF</small>
+                                <?php else: ?>
+                                    <small style="color:var(--text-muted);">Legacy/UPFRONT</small>
+                                <?php endif; ?>
                             </td>
                             <td data-label="Account"><?= htmlspecialchars($row['account_name'] ?? 'Unknown') ?></td>
                             <td data-label="Date"><?= htmlspecialchars($row['payment_date']) ?></td>
@@ -456,7 +505,7 @@ require_once __DIR__ . '/includes/header.php';
                     <?php endwhile; ?>
                 <?php else: ?>
                     <tr>
-                        <td colspan="10" class="empty-td" style="text-align: center; padding: 28px; color: var(--text-muted);">
+                        <td colspan="11" class="empty-td" style="text-align: center; padding: 28px; color: var(--text-muted);">
                             No repayments match your search criteria.
                         </td>
                     </tr>

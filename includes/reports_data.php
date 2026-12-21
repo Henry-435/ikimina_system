@@ -79,6 +79,7 @@ function rp_find_account(array $accounts, int $accountId): ?array {
 /**
  * Balance carried into a date range: opening balance plus every non-void
  * movement strictly BEFORE the start date.
+ * Member capital shares are equity (not income) and increase account balance.
  */
 function rp_get_account_opening_balance(mysqli $conn, int $accountId, string $beforeDate): float {
     $stmt = $conn->prepare("
@@ -101,6 +102,9 @@ function rp_get_account_opening_balance(mysqli $conn, int $accountId, string $be
             + COALESCE((SELECT SUM(r.amount) FROM repayments r
                 WHERE r.account_id = a.id
                   AND r.is_void = 0 AND r.payment_date < ?), 0)
+            + COALESCE((SELECT SUM(ms.amount) FROM member_shares ms
+                WHERE ms.account_id = a.id
+                  AND ms.is_void = 0 AND ms.share_date < ?), 0)
             AS opening_balance
         FROM financial_accounts a
         WHERE a.id = ?
@@ -110,9 +114,10 @@ function rp_get_account_opening_balance(mysqli $conn, int $accountId, string $be
         return 0.00;
     }
     $stmt->bind_param(
-        'ssssssi',
+        'sssssssi',
         $beforeDate, $beforeDate, $beforeDate,
         $beforeDate, $beforeDate, $beforeDate,
+        $beforeDate,
         $accountId
     );
     $stmt->execute();
@@ -126,6 +131,8 @@ function rp_get_account_opening_balance(mysqli $conn, int $accountId, string $be
  * Transfers appear twice (one row per side) so that each account ledger can
  * show its own debit/credit leg. Callers that want a global activity feed
  * should skip the 'Transfer In' rows to avoid showing a transfer twice.
+ *
+ * Member capital shares are equity (not income) and appear as cash-in entries.
  *
  * @return array<int,array<string,mixed>>
  */
@@ -199,6 +206,16 @@ function rp_get_ledger_entries(mysqli $conn, string $from, string $to): array {
             LEFT JOIN members m ON l.member_id = m.id
             LEFT JOIN financial_accounts a ON r.account_id = a.id
             WHERE r.is_void = 0 AND r.payment_date BETWEEN ? AND ?
+
+            UNION ALL
+            SELECT ms.share_date, CONCAT('SH-', ms.id), 'Share Capital',
+                   CONCAT('Capital share (', ms.share_type, ') - ', COALESCE(m.full_name, 'Member')),
+                   0.00, ms.amount,
+                   ms.account_id, a.account_name, NULL, ms.id
+            FROM member_shares ms
+            LEFT JOIN members m ON ms.member_id = m.id
+            LEFT JOIN financial_accounts a ON ms.account_id = a.id
+            WHERE ms.is_void = 0 AND ms.share_date BETWEEN ? AND ?
         ) AS ledger
         ORDER BY entry_date ASC, sort_no ASC, ref_no ASC
     ";
@@ -209,9 +226,10 @@ function rp_get_ledger_entries(mysqli $conn, string $from, string $to): array {
         return [];
     }
     $stmt->bind_param(
-        str_repeat('ss', 6),
+        str_repeat('ss', 7),
         $from, $to, $from, $to, $from, $to,
-        $from, $to, $from, $to, $from, $to
+        $from, $to, $from, $to, $from, $to,
+        $from, $to
     );
     $stmt->execute();
     $result = $stmt->get_result();
@@ -287,7 +305,46 @@ function rp_get_recent_activity(mysqli $conn, string $from, string $to, int $lim
 }
 
 /**
+ * Interest received (cash actually received) in a period.
+ * Option 1: uses repayments.interest_part only (MONTHLY allocation split).
+ */
+function rp_get_interest_received(mysqli $conn, string $from, string $to): float {
+    $stmt = $conn->prepare("
+        SELECT COALESCE(SUM(r.interest_part), 0) AS interest_received
+        FROM repayments r
+        INNER JOIN loans l ON l.id = r.loan_id
+        WHERE r.is_void = 0 AND l.is_void = 0
+          AND r.payment_date BETWEEN ? AND ?
+    ");
+    if (!$stmt) {
+        log_app_error('rp_get_interest_received: ' . $conn->error);
+        return 0.0;
+    }
+    $stmt->bind_param('ss', $from, $to);
+    $stmt->execute();
+    $row = $stmt->get_result()->fetch_assoc();
+    $stmt->close();
+    return round((float)($row['interest_received'] ?? 0), 2);
+}
+
+/**
+ * Interest due but unpaid (recorded monthly schedule rows due on/before today).
+ */
+function rp_get_interest_due_unpaid(mysqli $conn): float {
+    $result = $conn->query("
+        SELECT COALESCE(SUM(GREATEST(lis.interest_due - lis.interest_paid, 0)), 0) AS interest_due_unpaid
+        FROM loan_interest_schedule lis
+        INNER JOIN loans l ON l.id = lis.loan_id
+        WHERE l.is_void = 0 AND l.interest_model = 'MONTHLY' AND lis.due_date <= CURDATE()
+    ");
+    $row = $result ? $result->fetch_assoc() : null;
+    return round((float)($row['interest_due_unpaid'] ?? 0), 2);
+}
+
+/**
  * Monthly cash flow: income, expenses, loan payouts and repayments received.
+ * Member capital shares are included as a separate equity/capital-in bucket
+ * (NOT income). Net cash movement includes shares because they are real cash in.
  * Months with no activity inside the range are still returned (zero-filled).
  *
  * @return array<string,array<string,mixed>> keyed by YYYY-MM
@@ -313,6 +370,10 @@ function rp_get_monthly_cashflow(mysqli $conn, string $from, string $to): array 
             SELECT DATE_FORMAT(payment_date, '%Y-%m'), 'REPAYMENT', amount
               FROM repayments
              WHERE is_void = 0 AND payment_date BETWEEN ? AND ?
+            UNION ALL
+            SELECT DATE_FORMAT(share_date, '%Y-%m'), 'SHARE', amount
+              FROM member_shares
+             WHERE is_void = 0 AND share_date BETWEEN ? AND ?
         ) AS flows
     ";
 
@@ -322,8 +383,8 @@ function rp_get_monthly_cashflow(mysqli $conn, string $from, string $to): array 
         return [];
     }
     $stmt->bind_param(
-        'ssssssss',
-        $from, $to, $from, $to, $from, $to, $from, $to
+        str_repeat('ss', 5),
+        $from, $to, $from, $to, $from, $to, $from, $to, $from, $to
     );
     $stmt->execute();
     $result = $stmt->get_result();
@@ -341,6 +402,7 @@ function rp_get_monthly_cashflow(mysqli $conn, string $from, string $to): array 
             'expenses'   => 0.0,
             'payouts'    => 0.0,
             'repayments' => 0.0,
+            'shares'     => 0.0,
             'net'        => 0.0,
         ];
         $cursor->modify('+1 month');
@@ -352,6 +414,7 @@ function rp_get_monthly_cashflow(mysqli $conn, string $from, string $to): array 
         'EXPENSE'   => 'expenses',
         'PAYOUT'    => 'payouts',
         'REPAYMENT' => 'repayments',
+        'SHARE'     => 'shares',
     ];
     while ($row = $result->fetch_assoc()) {
         $key = (string)$row['ym'];
@@ -368,6 +431,7 @@ function rp_get_monthly_cashflow(mysqli $conn, string $from, string $to): array 
                 'expenses'   => 0.0,
                 'payouts'    => 0.0,
                 'repayments' => 0.0,
+                'shares'     => 0.0,
                 'net'        => 0.0,
             ];
         }
@@ -378,7 +442,7 @@ function rp_get_monthly_cashflow(mysqli $conn, string $from, string $to): array 
     ksort($months);
     foreach ($months as &$month) {
         $month['net'] = round(
-            $month['income'] - $month['expenses'] - $month['payouts'] + $month['repayments'],
+            $month['income'] - $month['expenses'] - $month['payouts'] + $month['repayments'] + $month['shares'],
             2
         );
     }
@@ -428,12 +492,13 @@ function rp_get_expense_breakdown(mysqli $conn, string $from, string $to): array
  */
 function rp_get_loans_overview(mysqli $conn, string $from, string $to): array {
     $stmt = $conn->prepare("
-        SELECT l.id, l.member_id, m.full_name,
+        SELECT l.id, l.member_id, m.full_name, im.full_name AS insurer_name,
                l.principal, l.total_due, l.loan_date, l.due_date,
                COALESCE(r.paid, 0) AS amount_paid,
                GREATEST(l.total_due - COALESCE(r.paid, 0), 0) AS remaining_balance
         FROM loans l
         INNER JOIN members m ON l.member_id = m.id
+        LEFT JOIN members im ON l.insurer_member_id = im.id
         LEFT JOIN (
             SELECT loan_id, SUM(amount) AS paid
             FROM repayments

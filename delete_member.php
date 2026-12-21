@@ -42,6 +42,30 @@ if ((int)$row['total'] > 0) {
     exit;
 }
 
+// Do not delete a member who is recorded as an insurer/guarantor on any loan.
+$insurerStmt = $conn->prepare("SELECT COUNT(*) AS total FROM loans WHERE insurer_member_id = ?");
+$insurerStmt->bind_param("i", $id);
+$insurerStmt->execute();
+$insurerRow = $insurerStmt->get_result()->fetch_assoc();
+$insurerStmt->close();
+
+if ((int)($insurerRow['total'] ?? 0) > 0) {
+    header("Location: members.php?error=has_insured_loans");
+    exit;
+}
+
+// Check whether the member has any non-void capital shares
+$shareStmt = $conn->prepare("SELECT COUNT(*) AS total FROM member_shares WHERE member_id = ? AND is_void = 0");
+$shareStmt->bind_param("i", $id);
+$shareStmt->execute();
+$shareRow = $shareStmt->get_result()->fetch_assoc();
+$shareStmt->close();
+
+if ((int)($shareRow['total'] ?? 0) > 0) {
+    header("Location: members.php?error=has_shares");
+    exit;
+}
+
 // Delete member record
 $stmt = $conn->prepare("DELETE FROM members WHERE id = ?");
 $stmt->bind_param("i", $id);

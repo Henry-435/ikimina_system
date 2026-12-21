@@ -234,6 +234,7 @@ function log_activity(mysqli $conn, string $action, string $entity_type, int $en
 /**
  * Get current balance for a single account.
  * Uses an inline query so it works on shared hosts that deny CREATE VIEW.
+ * Member capital shares are equity (not income) and increase account balance.
  */
 function get_account_balance(mysqli $conn, int $accountId): float {
     $stmt = $conn->prepare("
@@ -245,6 +246,7 @@ function get_account_balance(mysqli $conn, int $accountId): float {
             + COALESCE((SELECT SUM(tr.amount) FROM transfers tr WHERE tr.to_account_id   = a.id AND tr.is_void = 0), 0)
             - COALESCE((SELECT SUM(l.principal) FROM loans l WHERE l.disbursement_account_id = a.id AND l.is_void = 0), 0)
             + COALESCE((SELECT SUM(r.amount) FROM repayments r WHERE r.account_id = a.id AND r.is_void = 0), 0)
+            + COALESCE((SELECT SUM(ms.amount) FROM member_shares ms WHERE ms.account_id = a.id AND ms.is_void = 0), 0)
             AS current_balance
         FROM financial_accounts a
         WHERE a.id = ?
@@ -262,6 +264,7 @@ function get_account_balance(mysqli $conn, int $accountId): float {
 /**
  * Get all account balances as an array keyed by account_id.
  * Uses inline SQL — works with or without the financial_summary view.
+ * Member capital shares are equity (not income) and increase account balance.
  */
 function get_all_account_balances(mysqli $conn): array {
     $result = $conn->query("
@@ -275,6 +278,7 @@ function get_all_account_balances(mysqli $conn): array {
             + COALESCE((SELECT SUM(tr.amount) FROM transfers tr WHERE tr.to_account_id   = a.id AND tr.is_void = 0), 0)
             - COALESCE((SELECT SUM(l.principal) FROM loans l WHERE l.disbursement_account_id = a.id AND l.is_void = 0), 0)
             + COALESCE((SELECT SUM(r.amount) FROM repayments r WHERE r.account_id = a.id AND r.is_void = 0), 0)
+            + COALESCE((SELECT SUM(ms.amount) FROM member_shares ms WHERE ms.account_id = a.id AND ms.is_void = 0), 0)
             AS current_balance
         FROM financial_accounts a
         ORDER BY a.id ASC
@@ -327,17 +331,47 @@ function get_overall_summary(mysqli $conn): array {
     ");
     $out = $outResult ? $outResult->fetch_assoc() : ['outstanding' => 0];
 
+    // Capital shares (equity) — NOT income
+    $sharesResult = $conn->query("
+        SELECT COALESCE(SUM(amount), 0) AS total_capital_shares
+        FROM member_shares
+        WHERE is_void = 0
+    ");
+    $shares = $sharesResult ? $sharesResult->fetch_assoc() : ['total_capital_shares' => 0];
+
+    // Interest received (cash actually received) from repayment allocations.
+    // Option 1 (confirmed): count repayments.interest_part only.
+    $intReceivedResult = $conn->query("
+        SELECT COALESCE(SUM(r.interest_part), 0) AS interest_received
+        FROM repayments r
+        INNER JOIN loans l ON l.id = r.loan_id
+        WHERE r.is_void = 0 AND l.is_void = 0
+    ");
+    $intReceived = $intReceivedResult ? $intReceivedResult->fetch_assoc() : ['interest_received' => 0];
+
+    // Interest due but unpaid (recorded monthly schedule rows that are due, not yet paid).
+    $intDueResult = $conn->query("
+        SELECT COALESCE(SUM(GREATEST(lis.interest_due - lis.interest_paid, 0)), 0) AS interest_due_unpaid
+        FROM loan_interest_schedule lis
+        INNER JOIN loans l ON l.id = lis.loan_id
+        WHERE l.is_void = 0 AND l.interest_model = 'MONTHLY' AND lis.due_date <= CURDATE()
+    ");
+    $intDue = $intDueResult ? $intDueResult->fetch_assoc() : ['interest_due_unpaid' => 0];
+
     // All balances to sum for total_cash_and_bank
     $balances = get_all_account_balances($conn);
     $totalCashBank = array_sum(array_column($balances, 'current_balance'));
 
     return [
-        'total_cash_and_bank' => round($totalCashBank, 2),
-        'total_income'        => round((float)$tx['total_income'], 2),
-        'total_expenses'      => round((float)$tx['total_expenses'], 2),
-        'total_loans'         => round((float)$loans['total_loans'], 2),
-        'total_repaid'        => round((float)$rep['total_repaid'], 2),
-        'outstanding_loans'   => round((float)$out['outstanding'], 2),
+        'total_cash_and_bank'     => round($totalCashBank, 2),
+        'total_income'            => round((float)$tx['total_income'], 2),
+        'total_expenses'          => round((float)$tx['total_expenses'], 2),
+        'total_loans'             => round((float)$loans['total_loans'], 2),
+        'total_repaid'            => round((float)$rep['total_repaid'], 2),
+        'outstanding_loans'       => round((float)$out['outstanding'], 2),
+        'total_capital_shares'    => round((float)($shares['total_capital_shares'] ?? 0), 2),
+        'interest_received'       => round((float)($intReceived['interest_received'] ?? 0), 2),
+        'interest_due_unpaid'     => round((float)($intDue['interest_due_unpaid'] ?? 0), 2),
     ];
 }
 

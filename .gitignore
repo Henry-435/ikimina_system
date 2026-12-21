@@ -1,0 +1,8 @@
+/logs/
+*.log
+*.zip
+*.sha256
+
+# Superseded PWA manifest endpoints on hosts that challenge static manifest URLs.
+/manifest.php
+/manifest.webmanifest
