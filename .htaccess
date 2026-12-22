@@ -1,16 +1,17 @@
 # ======================================================================
 # Ikimina Management System - Root .htaccess
-# Forces HTTPS (301 Permanent Redirect) on live hosting
+# InfinityFree-safe version
 # ======================================================================
-
-<IfModule mod_rewrite.c>
-    RewriteEngine On
-
-    # Skip redirect on local XAMPP development (remove this line if using local SSL)
-    RewriteCond %{HTTP_HOST} !^(localhost|127\.0\.0\.1)(:\d+)?$ [NC]
-
-    # Redirect HTTP to HTTPS (supports both direct SSL and reverse-proxy/Cloudflare)
-    RewriteCond %{HTTPS} !=on
-    RewriteCond %{HTTP:X-Forwarded-Proto} !https [NC]
-    RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301]
-</IfModule>
+#
+# Do NOT add an HTTP -> HTTPS RewriteRule here.
+# On this hosting account that rule made InfinityFree redirect every URL
+# (including the app root, sw.js and offline.html) to its 403 error page.
+#
+# Use the HTTPS URL directly:
+#   https://gskarenge-ikimina.gt.tc/
+#
+# If HTTPS enforcement is needed later, enable "Always use HTTPS" in
+# Cloudflare, or test the exact InfinityFree-documented snippet on a
+# staging domain before using it here.
+#
+# Intentionally empty: no rewrite rules.

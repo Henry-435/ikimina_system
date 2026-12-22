@@ -11,8 +11,9 @@ A prepared archive is included:
 - `ikimina_hosting_update_2026-12.zip`
 - `ikimina_hosting_update_2026-12.zip.sha256`
 
-Extract it and upload the contents, preserving folder structure. The package excludes local `config/`, `logs/`,
-`.git/`, unused manifest files, the local DB dump, and rollback/legacy upgrade SQL. Check the SHA-256 sidecar before uploading.
+Extract it and upload the contents, preserving folder structure. The package includes the InfinityFree-safe
+no-redirect `.htaccess`. It excludes local `config/`, `logs/`, `.git/`, unused manifest files, the local DB dump,
+and rollback/legacy upgrade SQL. Check the SHA-256 sidecar before uploading.
 
 ## Golden rules
 
@@ -89,8 +90,9 @@ Do **not** use `hosting_import.sql` itself on InfinityFree free hosting if `CREA
 Upload all changed/new application files. Exclude `.git/`, `logs/`, local config files, and rollback SQL unless you
 intentionally keep a private backup copy outside the public web root.
 
-### Root PHP files
+### Root files
 
+- `.htaccess` — use the supplied no-redirect version on InfinityFree
 - `index.php`
 - `activity_log.php`
 - `app_install.php`
@@ -182,6 +184,8 @@ Upload these for reference or future use, but only apply the ones described abov
 | `#1142 CREATE VIEW command denied` | Wrong SQL file used | Use `upgrade_2026_12_hosting.sql` / `upgrade_2026_12b_additions.sql`, or `hosting_import_no_views.sql` for fresh DB |
 | `Manifest: Line: 1, column: 1, Syntax error` with `Content-Type: text/html` | Old direct manifest URL still cached or used | Hard refresh; use the blob manifest from `includes/pwa_manifest.php` |
 | `Unable to create import batch` | Old `import.php` still on hosting | Re-upload the fixed `import.php` |
+| Every URL redirects to `errors.infinityfree.net/errors/403/` | HTTPS `RewriteRule` in root `.htaccess` | Upload the supplied no-redirect `.htaccess`; if needed, rename the old one to `.htaccess.bak` first |
+| Root works but `sw.js` or `offline.html` still shows 403 | InfinityFree cached the old 302 for 30 days | Open with a cache-buster such as `?v=20261221a`, or clear site data; the app now registers `sw.js?v=20261221a` |
 | Install button never appears | Browser does not offer `beforeinstallprompt` | Use the manual install steps on the Install App page; HTTPS is required |
 
 ---

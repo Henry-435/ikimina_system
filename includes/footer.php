@@ -42,7 +42,8 @@ window.addEventListener('appinstalled', function () {
 
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', function () {
-    navigator.serviceWorker.register('./sw.js').catch(function () {
+    // Versioned URL avoids a stale InfinityFree 302 cached for the bare sw.js path.
+    navigator.serviceWorker.register('./sw.js?v=20261221a').catch(function () {
       // Silent fail: app still works without PWA install/offline support.
     });
   });

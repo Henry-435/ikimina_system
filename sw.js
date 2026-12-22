@@ -3,12 +3,12 @@
  * - Cache-first for static assets
  * - No caching for POST/other non-GET requests
  */
-const CACHE_NAME = 'ikimina-static-v4';
-const OFFLINE_URL = './offline.html';
+const CACHE_NAME = 'ikimina-static-v5';
+const OFFLINE_URL = './offline.html?v=20261221a';
 const STATIC_ASSETS = [
   './',
   './index.php',
-  './offline.html',
+  './offline.html?v=20261221a',
   './assets/style.css',
   './assets/icons/icon-192.png',
   './assets/icons/icon-512.png'
