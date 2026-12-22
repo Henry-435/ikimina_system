@@ -1344,3 +1344,26 @@ textarea:focus {
         align-items: flex-start;
     }
 }
+
+
+/* Password show/hide toggle */
+.password-wrap { position: relative; }
+.password-wrap input[type="password"],
+.password-wrap input[type="text"] { padding-right: 44px; }
+.password-toggle {
+    position: absolute;
+    right: 10px;
+    top: 50%;
+    transform: translateY(-50%);
+    background: none;
+    border: 0;
+    cursor: pointer;
+    color: var(--text-muted);
+    padding: 4px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    line-height: 1;
+}
+.password-toggle:hover { color: var(--green); }
+.password-toggle:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; border-radius: 4px; }

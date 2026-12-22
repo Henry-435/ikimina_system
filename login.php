@@ -143,8 +143,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
         <div class="form-group" style="margin-bottom: 24px;">
             <label for="password">Password <span class="required">*</span></label>
-            <input type="password" id="password" name="password" required autocomplete="current-password"
-                   placeholder="Enter your password">
+            <div class="password-wrap">
+                <input type="password" id="password" name="password" required autocomplete="current-password"
+                       placeholder="Enter your password">
+                <button type="button" class="password-toggle" id="passwordToggle" aria-label="Show password" aria-pressed="false" title="Show password">
+                    <svg class="eye-show" xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6Z"/><circle cx="12" cy="12" r="2.5"/></svg>
+                    <svg class="eye-hide" xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="display:none;"><path d="M3 3l18 18"/><path d="M10.58 10.58a2 2 0 1 0 2.83 2.83"/><path d="M9.88 5.09A9.77 9.77 0 0 1 12 4.86c6.5 0 10 7.14 10 7.14a15.83 15.83 0 0 1-3.06 4.33M6.61 6.61A15.42 15.42 0 0 0 2 12s3.5 7.14 10 7.14a9.74 9.74 0 0 0 5.39-1.61"/></svg>
+                </button>
+            </div>
         </div>
 
         <button type="submit" class="btn btn-primary" style="width: 100%;">
@@ -153,5 +159,23 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     </form>
 </div>
 
+<script>
+(function () {
+    var btn = document.getElementById('passwordToggle');
+    var input = document.getElementById('password');
+    if (!btn || !input) return;
+    btn.addEventListener('click', function () {
+        var show = input.type === 'password';
+        input.type = show ? 'text' : 'password';
+        btn.setAttribute('aria-pressed', show ? 'true' : 'false');
+        btn.setAttribute('aria-label', show ? 'Hide password' : 'Show password');
+        btn.title = show ? 'Hide password' : 'Show password';
+        var showIcon = btn.querySelector('.eye-show');
+        var hideIcon = btn.querySelector('.eye-hide');
+        if (showIcon) showIcon.style.display = show ? 'none' : '';
+        if (hideIcon) hideIcon.style.display = show ? '' : 'none';
+    });
+})();
+</script>
 </body>
 </html>

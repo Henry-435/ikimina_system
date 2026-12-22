@@ -20,6 +20,9 @@ $messageType = '';
 if (isset($_GET['saved'])) {
     $message = 'Kogosha collection saved successfully.';
     $messageType = 'success';
+} elseif (isset($_GET['collection_updated'])) {
+    $message = 'Kogosha collection updated successfully.';
+    $messageType = 'success';
 } elseif (isset($_GET['instalment_saved'])) {
     $message = 'Kogosha instalment recorded successfully.';
     $messageType = 'success';
@@ -550,7 +553,10 @@ require_once __DIR__ . '/includes/header.php';
                             </td>
                             <td data-label="Actions">
                                 <?php if (!$isVoided && is_admin()): ?>
-                                    <a href="void_record.php?type=kogosha_collection&id=<?= (int)$r['id'] ?>&return=kogosha.php" class="btn btn-danger btn-sm">Void</a>
+                                    <span style="display:inline-flex;gap:6px;flex-wrap:wrap;">
+                                        <a href="edit_kogosha_collection.php?id=<?= (int)$r['id'] ?>" class="btn btn-secondary btn-sm">Edit</a>
+                                        <a href="void_record.php?type=kogosha_collection&id=<?= (int)$r['id'] ?>&return=kogosha.php" class="btn btn-danger btn-sm">Void</a>
+                                    </span>
                                 <?php elseif (!$isVoided): ?>
                                     <span style="color:var(--text-muted);font-size:12px;">—</span>
                                 <?php else: ?>

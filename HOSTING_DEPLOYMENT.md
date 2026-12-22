@@ -1,4 +1,4 @@
-# Ikimina Hosting Deployment Guide — December 2026
+﻿# Ikimina Hosting Deployment Guide â€” December 2026
 
 This guide covers the safe hosting update for the 2026-12 features:
 capital shares, manual monthly loan interest, interest income, Kogosha, CSV/XLSX import, PWA install,
@@ -26,7 +26,7 @@ and rollback/legacy upgrade SQL. Check the SHA-256 sidecar before uploading.
 
 ---
 
-## Option A — Existing hosted database (most likely)
+## Option A â€” Existing hosted database (most likely)
 
 Use this when your hosted Ikimina database already exists and has members/transactions.
 
@@ -40,7 +40,7 @@ Use this when your hosted Ikimina database already exists and has members/transa
 In the correct hosted database, run these files **in order**:
 
 1. `upgrade_2026_12_hosting.sql`
-   - Skip only if you already applied the F1–F6 hosting migration earlier.
+   - Skip only if you already applied the F1â€“F6 hosting migration earlier.
    - Adds shares, monthly interest, interest reporting support, Kogosha collections, and import batches.
    - Contains **no `CREATE VIEW`** statements.
 
@@ -68,7 +68,7 @@ All five should return a row.
 
 ---
 
-## Option B — Fresh empty hosted database
+## Option B â€” Fresh empty hosted database
 
 Use this only when creating a brand-new database.
 
@@ -92,11 +92,12 @@ intentionally keep a private backup copy outside the public web root.
 
 ### Root files
 
-- `.htaccess` — use the supplied no-redirect version on InfinityFree
+- `.htaccess` â€” use the supplied no-redirect version on InfinityFree
 - `index.php`
 - `activity_log.php`
 - `app_install.php`
 - `delete_member.php`
+- `edit_kogosha_collection.php`
 - `edit_kogosha_instalment.php`
 - `edit_loan.php`
 - `edit_member.php`
@@ -169,11 +170,11 @@ Upload these for reference or future use, but only apply the ones described abov
    - Confirm `Insurer` is the last column.
 6. Open **Import**.
    - Preview, confirm, and undo a test CSV.
-   - No “Unable to create import batch” error should appear.
+   - No â€œUnable to create import batchâ€ error should appear.
 7. Open **Install App**.
    - Use the install button if the browser offers it.
    - Otherwise follow the manual Android/iPhone/computer instructions.
-   - In Chrome DevTools → Application → Manifest, confirm the manifest URL is a `blob:` URL with no syntax error.
+   - In Chrome DevTools â†’ Application â†’ Manifest, confirm the manifest URL is a `blob:` URL with no syntax error.
 
 ---
 
@@ -185,7 +186,7 @@ Upload these for reference or future use, but only apply the ones described abov
 | `Manifest: Line: 1, column: 1, Syntax error` with `Content-Type: text/html` | Old direct manifest URL still cached or used | Hard refresh; use the blob manifest from `includes/pwa_manifest.php` |
 | `Unable to create import batch` | Old `import.php` still on hosting | Re-upload the fixed `import.php` |
 | Every URL redirects to `errors.infinityfree.net/errors/403/` | HTTPS `RewriteRule` in root `.htaccess` | Upload the supplied no-redirect `.htaccess`; if needed, rename the old one to `.htaccess.bak` first |
-| Root works but `sw.js` or `offline.html` still shows 403 | InfinityFree cached the old 302 for 30 days | Open with a cache-buster such as `?v=20261221a`, or clear site data; the app now registers `sw.js?v=20261221a` |
+| Root works but `sw.js` or `offline.html` still shows 403 | InfinityFree cached the old 302 for 30 days | Open with a cache-buster such as `?v=20261222a`, or clear site data; the app now registers `sw.js?v=20261222a` |
 | Install button never appears | Browser does not offer `beforeinstallprompt` | Use the manual install steps on the Install App page; HTTPS is required |
 
 ---
@@ -197,3 +198,4 @@ Upload these for reference or future use, but only apply the ones described abov
 - Verification database contained **0 views**.
 - New columns and tables were present after apply.
 - Temporary verification database was removed.
+

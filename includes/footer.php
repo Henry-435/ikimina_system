@@ -28,6 +28,24 @@
 
 <script src="assets/web.js"></script>
 <script>
+// Password show/hide toggle (used by login/users pages).
+document.addEventListener('click', function (e) {
+  var btn = e.target.closest('[data-password-toggle]');
+  if (!btn) return;
+  var id = btn.getAttribute('data-password-toggle');
+  var input = id ? document.getElementById(id) : (btn.parentElement ? btn.parentElement.querySelector('input') : null);
+  if (!input) return;
+  var show = input.type === 'password';
+  input.type = show ? 'text' : 'password';
+  btn.setAttribute('aria-pressed', show ? 'true' : 'false');
+  btn.setAttribute('aria-label', show ? 'Hide password' : 'Show password');
+  btn.title = show ? 'Hide password' : 'Show password';
+  var showIcon = btn.querySelector('.eye-show');
+  var hideIcon = btn.querySelector('.eye-hide');
+  if (showIcon) showIcon.style.display = show ? 'none' : '';
+  if (hideIcon) hideIcon.style.display = show ? '' : 'none';
+});
+
 // Capture the PWA install prompt so the Install App button can use it later.
 window.ikiminaInstallPrompt = null;
 window.addEventListener('beforeinstallprompt', function (event) {
@@ -43,7 +61,7 @@ window.addEventListener('appinstalled', function () {
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', function () {
     // Versioned URL avoids a stale InfinityFree 302 cached for the bare sw.js path.
-    navigator.serviceWorker.register('./sw.js?v=20261221a').catch(function () {
+    navigator.serviceWorker.register('./sw.js?v=20261222a').catch(function () {
       // Silent fail: app still works without PWA install/offline support.
     });
   });
